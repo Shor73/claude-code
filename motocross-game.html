@@ -1,0 +1,827 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MOTOCROSS RETRO</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #000000;
+            color: #ffffff;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 48px;
+            font-weight: bold;
+            letter-spacing: 4px;
+            margin-bottom: 30px;
+            text-shadow: 3px 3px 0px #00ff00,
+                         6px 6px 0px #ff00ff,
+                         9px 9px 0px #00ffff;
+            animation: flicker 0.15s infinite;
+        }
+
+        @keyframes flicker {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.9;
+            }
+        }
+
+        canvas {
+            border: 4px solid #ffffff;
+            background-color: #1a1a1a;
+            display: block;
+            margin: 0 auto;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        .info {
+            color: #00ff00;
+            font-size: 14px;
+            margin-top: 20px;
+            text-align: center;
+            font-family: 'Courier New', monospace;
+            letter-spacing: 1px;
+        }
+
+        .controls {
+            color: #ffff00;
+            font-size: 12px;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>MOTOCROSS RETRO</h1>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div class="info">ARCADE RACING EXPERIENCE</div>
+        <div class="controls">CONTROLS: SPACE = Jump | R = Restart | M = Toggle Sound</div>
+    </div>
+
+    <script>
+// ============================================================================
+// RETRO SOUNDS SYSTEM
+// ============================================================================
+class RetroSounds {
+  constructor() {
+    this.audioContext = null;
+    this.muted = false;
+    this.initAudioContext();
+  }
+
+  initAudioContext() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!this.audioContext) {
+      this.audioContext = new AudioContext();
+    }
+  }
+
+  playJumpSound() {
+    if (this.muted) return;
+    const ctx = this.audioContext;
+    const now = ctx.currentTime;
+    const duration = 0.2;
+
+    const osc = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+
+    osc.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(400, now);
+    osc.frequency.exponentialRampToValueAtTime(800, now + duration);
+
+    gainNode.gain.setValueAtTime(0.3, now);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, now + duration);
+
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  playCrashSound() {
+    if (this.muted) return;
+    const ctx = this.audioContext;
+    const now = ctx.currentTime;
+    const duration = 0.4;
+
+    const osc = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+
+    osc.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(300, now);
+    osc.frequency.exponentialRampToValueAtTime(100, now + duration);
+
+    gainNode.gain.setValueAtTime(0.4, now);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, now + duration);
+
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  playMenuBeep() {
+    if (this.muted) return;
+    const ctx = this.audioContext;
+    const now = ctx.currentTime;
+    const duration = 0.15;
+
+    const osc = ctx.createOscillator();
+    const gainNode = ctx.createGain();
+
+    osc.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(500, now);
+
+    gainNode.gain.setValueAtTime(0.2, now);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, now + duration);
+
+    osc.start(now);
+    osc.stop(now + duration);
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    return this.muted;
+  }
+}
+
+// ============================================================================
+// OBSTACLE SYSTEM
+// ============================================================================
+const OBSTACLE_TYPES = {
+  ROCK: 'rock',
+  SPIKE: 'spike',
+  GAP: 'gap'
+};
+
+class Obstacle {
+  constructor(x, y, width, height, type) {
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.type = type;
+  }
+
+  update(terrainSpeed) {
+    this.x -= terrainSpeed;
+  }
+
+  draw(ctx) {
+    ctx.fillStyle = '#333333';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2;
+
+    switch (this.type) {
+      case OBSTACLE_TYPES.ROCK:
+        this.drawRock(ctx);
+        break;
+      case OBSTACLE_TYPES.SPIKE:
+        this.drawSpike(ctx);
+        break;
+      case OBSTACLE_TYPES.GAP:
+        this.drawGap(ctx);
+        break;
+    }
+  }
+
+  drawRock(ctx) {
+    ctx.fillRect(this.x, this.y, this.width, this.height);
+    ctx.strokeRect(this.x, this.y, this.width, this.height);
+  }
+
+  drawSpike(ctx) {
+    ctx.beginPath();
+    ctx.moveTo(this.x + this.width / 2, this.y);
+    ctx.lineTo(this.x + this.width, this.y + this.height);
+    ctx.lineTo(this.x, this.y + this.height);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  drawGap(ctx) {
+    ctx.strokeStyle = '#666666';
+    ctx.setLineDash([5, 5]);
+    ctx.strokeRect(this.x, this.y, this.width, this.height);
+    ctx.setLineDash([]);
+  }
+
+  isOffScreen(screenWidth) {
+    return this.x + this.width < 0;
+  }
+
+  getBounds() {
+    return {
+      x: this.x,
+      y: this.y,
+      width: this.width,
+      height: this.height,
+      right: this.x + this.width,
+      bottom: this.y + this.height
+    };
+  }
+
+  checkCollision(playerBounds) {
+    const obstacleBounds = this.getBounds();
+    return !(
+      playerBounds.right < obstacleBounds.x ||
+      playerBounds.x > obstacleBounds.right ||
+      playerBounds.bottom < obstacleBounds.y ||
+      playerBounds.y > obstacleBounds.bottom
+    );
+  }
+}
+
+class ObstacleManager {
+  constructor(config = {}) {
+    this.obstacles = [];
+    this.screenWidth = config.screenWidth || 800;
+    this.screenHeight = config.screenHeight || 600;
+    this.terrainSpeed = config.terrainSpeed || 5;
+    this.spawnRate = config.spawnRate || 0.02;
+    this.minWidth = config.minWidth || 30;
+    this.maxWidth = config.maxWidth || 80;
+    this.minHeight = config.minHeight || 20;
+    this.maxHeight = config.maxHeight || 60;
+    this.groundLevel = config.groundLevel || this.screenHeight - 20;
+    this.lastSpawnX = this.screenWidth;
+  }
+
+  update() {
+    for (let i = this.obstacles.length - 1; i >= 0; i--) {
+      this.obstacles[i].update(this.terrainSpeed);
+      if (this.obstacles[i].isOffScreen(this.screenWidth)) {
+        this.obstacles.splice(i, 1);
+      }
+    }
+
+    if (this.shouldSpawn()) {
+      this.spawnObstacle();
+    }
+  }
+
+  shouldSpawn() {
+    // If no obstacles, allow spawning based on spawn rate
+    if (this.obstacles.length === 0) {
+      return Math.random() < this.spawnRate;
+    }
+
+    // Check position of the last spawned obstacle
+    const lastObstacle = this.obstacles[this.obstacles.length - 1];
+    return (
+      lastObstacle.x < this.screenWidth - 150 &&
+      Math.random() < this.spawnRate
+    );
+  }
+
+  spawnObstacle() {
+    const types = [
+      OBSTACLE_TYPES.ROCK,
+      OBSTACLE_TYPES.ROCK,
+      OBSTACLE_TYPES.SPIKE,
+      OBSTACLE_TYPES.GAP
+    ];
+
+    const randomType = types[Math.floor(Math.random() * types.length)];
+    const width = this.getRandomValue(this.minWidth, this.maxWidth);
+    const height = this.getRandomValue(this.minHeight, this.maxHeight);
+    const y = this.groundLevel - height;
+    const x = this.screenWidth;
+
+    const obstacle = new Obstacle(x, y, width, height, randomType);
+    this.obstacles.push(obstacle);
+    this.lastSpawnX = x;
+  }
+
+  getRandomValue(min, max) {
+    return Math.floor(Math.random() * (max - min + 1) + min);
+  }
+
+  draw(ctx) {
+    for (let obstacle of this.obstacles) {
+      obstacle.draw(ctx);
+    }
+  }
+
+  getObstacles() {
+    return this.obstacles;
+  }
+
+  setTerrainSpeed(speed) {
+    this.terrainSpeed = speed;
+  }
+
+  checkCollisions(playerBounds) {
+    for (let obstacle of this.obstacles) {
+      if (obstacle.type !== OBSTACLE_TYPES.GAP && obstacle.checkCollision(playerBounds)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  clear() {
+    this.obstacles = [];
+    this.lastSpawnX = this.screenWidth;
+  }
+}
+
+// ============================================================================
+// UI AND SCORE SYSTEM
+// ============================================================================
+class UIScoreSystem {
+  constructor(canvas, options = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.backgroundColor = options.backgroundColor || '#FFFFFF';
+    this.textColor = options.textColor || '#000000';
+    this.retroFont = options.retroFont || 'monospace';
+    this.fontSize = options.fontSize || 20;
+    this.padding = options.padding || 15;
+    this.currentScore = 0;
+    this.highScore = parseInt(localStorage.getItem('motocrossHighScore')) || 0;
+    this.distance = 0;
+    this.speed = 0;
+    this.elapsedTime = 0;
+    this.scoreMultiplier = options.scoreMultiplier || 1;
+    this.distanceScoreRate = options.distanceScoreRate || 0.1;
+    this.timeScoreRate = options.timeScoreRate || 1;
+    this.startTime = Date.now();
+  }
+
+  updateScore(distance = 0, speed = 0, deltaTime = 0) {
+    this.distance = distance;
+    this.speed = speed;
+    this.elapsedTime = Date.now() - this.startTime;
+    const distanceScore = distance * this.distanceScoreRate;
+    const timeScore = (deltaTime / 1000) * this.timeScoreRate;
+    const scoreIncrease = (distanceScore + timeScore) * this.scoreMultiplier;
+    this.currentScore += scoreIncrease;
+    this.currentScore = Math.max(0, Math.floor(this.currentScore));
+  }
+
+  formatScore(score) {
+    return String(Math.floor(score)).padStart(8, '0');
+  }
+
+  formatDistance(distance) {
+    return Math.floor(distance).toString().padStart(6, '0');
+  }
+
+  formatSpeed(speed) {
+    return speed.toFixed(1).padStart(6, ' ');
+  }
+
+  reset() {
+    this.currentScore = 0;
+    this.distance = 0;
+    this.speed = 0;
+    this.elapsedTime = 0;
+    this.startTime = Date.now();
+  }
+
+  checkHighScore() {
+    if (this.currentScore > this.highScore) {
+      this.highScore = this.currentScore;
+      localStorage.setItem('motocrossHighScore', this.highScore);
+      return true;
+    }
+    return false;
+  }
+
+  renderRetroText(text, x, y, size = this.fontSize, align = 'left') {
+    this.ctx.save();
+    this.ctx.font = `bold ${size}px ${this.retroFont}`;
+    this.ctx.fillStyle = this.textColor;
+    this.ctx.textAlign = align;
+    this.ctx.textBaseline = 'top';
+    this.ctx.fillText(text, x, y);
+    this.ctx.restore();
+  }
+
+  renderUI() {
+    const x = this.padding;
+    const y = this.padding;
+    const lineHeight = this.fontSize + 6;
+
+    // Score
+    this.renderRetroText('SCORE', x, y, this.fontSize - 4);
+    this.renderRetroText(this.formatScore(this.currentScore), x, y + lineHeight, this.fontSize);
+
+    // High Score
+    this.renderRetroText('HIGH SCORE', x, y + lineHeight * 2.5, this.fontSize - 4);
+    this.renderRetroText(this.formatScore(this.highScore), x, y + lineHeight * 3.5, this.fontSize);
+
+    // Distance
+    const bottomY = this.canvas.height - this.padding - 80;
+    this.renderRetroText('DISTANCE', x, bottomY, this.fontSize - 4);
+    this.renderRetroText(this.formatDistance(this.distance), x, bottomY + lineHeight, this.fontSize);
+
+    // Speed
+    this.renderRetroText('SPEED', x, bottomY + lineHeight * 2.5, this.fontSize - 4);
+    this.renderRetroText(this.formatSpeed(this.speed), x, bottomY + lineHeight * 3.5, this.fontSize);
+  }
+
+  getState() {
+    return {
+      score: Math.floor(this.currentScore),
+      highScore: this.highScore,
+      distance: Math.floor(this.distance),
+      speed: this.speed,
+      elapsedTime: this.elapsedTime
+    };
+  }
+}
+
+// ============================================================================
+// PLAYER (MOTORCYCLE)
+// ============================================================================
+class Player {
+  constructor(x, y, width, height) {
+    this.x = x;
+    this.y = y;
+    this.width = width;
+    this.height = height;
+    this.velocityY = 0;
+    this.gravity = 800;
+    this.jumpPower = -400;
+    this.isJumping = false;
+    this.groundY = y;
+  }
+
+  jump() {
+    if (!this.isJumping) {
+      this.velocityY = this.jumpPower;
+      this.isJumping = true;
+      return true;
+    }
+    return false;
+  }
+
+  update(deltaTime) {
+    // Apply gravity
+    this.velocityY += this.gravity * deltaTime;
+    this.y += this.velocityY * deltaTime;
+
+    // Check ground collision
+    if (this.y >= this.groundY) {
+      this.y = this.groundY;
+      this.velocityY = 0;
+      this.isJumping = false;
+    }
+  }
+
+  draw(ctx) {
+    // Draw motorcycle body
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(this.x, this.y, this.width, this.height);
+
+    // Draw wheels
+    const wheelRadius = 8;
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.arc(this.x + 10, this.y + this.height, wheelRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(this.x + this.width - 10, this.y + this.height, wheelRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Draw wheel spokes
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) {
+      const angle = (i * Math.PI) / 2;
+      const x1 = this.x + 10;
+      const y1 = this.y + this.height;
+      const x2 = x1 + Math.cos(angle) * wheelRadius;
+      const y2 = y1 + Math.sin(angle) * wheelRadius;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      const x3 = this.x + this.width - 10;
+      const x4 = x3 + Math.cos(angle) * wheelRadius;
+      const y4 = y1 + Math.sin(angle) * wheelRadius;
+      ctx.beginPath();
+      ctx.moveTo(x3, y1);
+      ctx.lineTo(x4, y4);
+      ctx.stroke();
+    }
+
+    // Draw rider
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(this.x + this.width / 2 - 5, this.y - 10, 10, 10);
+  }
+
+  getBounds() {
+    return {
+      x: this.x,
+      y: this.y,
+      width: this.width,
+      height: this.height,
+      right: this.x + this.width,
+      bottom: this.y + this.height
+    };
+  }
+
+  reset() {
+    this.y = this.groundY;
+    this.velocityY = 0;
+    this.isJumping = false;
+  }
+}
+
+// ============================================================================
+// MAIN GAME CLASS
+// ============================================================================
+class MotocrossGame {
+  constructor(canvasId) {
+    this.canvas = document.getElementById(canvasId);
+    this.ctx = this.canvas.getContext('2d');
+    this.width = this.canvas.width;
+    this.height = this.canvas.height;
+
+    // Game state
+    this.gameState = 'MENU'; // MENU, PLAYING, GAME_OVER
+    this.isRunning = false;
+    this.lastFrameTime = 0;
+    this.deltaTime = 0;
+
+    // Ground level
+    this.groundLevel = this.height - 50;
+
+    // Initialize systems
+    this.sounds = new RetroSounds();
+    // Player positioned so wheels touch ground: groundLevel - height - wheelRadius
+    this.player = new Player(100, this.groundLevel - 20 - 8, 40, 20);
+    this.obstacleManager = new ObstacleManager({
+      screenWidth: this.width,
+      screenHeight: this.height,
+      terrainSpeed: 5,
+      spawnRate: 0.015,
+      groundLevel: this.groundLevel
+    });
+    this.uiSystem = new UIScoreSystem(this.canvas, {
+      backgroundColor: '#FFFFFF',
+      textColor: '#000000',
+      fontSize: 18
+    });
+
+    // Terrain scrolling
+    this.scrollSpeed = 5;
+    this.scrollOffset = 0;
+    this.distance = 0;
+
+    // Keyboard input
+    this.keys = {};
+    this.setupInput();
+
+    // Bind methods
+    this.gameLoop = this.gameLoop.bind(this);
+  }
+
+  setupInput() {
+    window.addEventListener('keydown', (e) => {
+      this.keys[e.key] = true;
+
+      if (this.gameState === 'MENU' && e.key === ' ') {
+        e.preventDefault();
+        this.startGame();
+      } else if (this.gameState === 'PLAYING' && e.key === ' ') {
+        e.preventDefault();
+        if (this.player.jump()) {
+          this.sounds.playJumpSound();
+        }
+      } else if (this.gameState === 'GAME_OVER' && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        this.restartGame();
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        this.sounds.toggleMute();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys[e.key] = false;
+    });
+  }
+
+  startGame() {
+    this.sounds.playMenuBeep();
+    this.gameState = 'PLAYING';
+    this.resetGame();
+    this.start();
+  }
+
+  restartGame() {
+    this.sounds.playMenuBeep();
+    this.gameState = 'PLAYING';
+    this.resetGame();
+  }
+
+  resetGame() {
+    this.player.reset();
+    this.obstacleManager.clear();
+    this.uiSystem.reset();
+    this.scrollOffset = 0;
+    this.distance = 0;
+    this.scrollSpeed = 5;
+  }
+
+  start() {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    this.lastFrameTime = performance.now();
+    requestAnimationFrame(this.gameLoop);
+  }
+
+  stop() {
+    this.isRunning = false;
+  }
+
+  gameLoop(currentTime) {
+    // Calculate delta time
+    this.deltaTime = (currentTime - this.lastFrameTime) / 1000;
+    this.lastFrameTime = currentTime;
+
+    // Cap delta time
+    if (this.deltaTime > 0.1) {
+      this.deltaTime = 0.1;
+    }
+
+    // Update and render
+    this.update(this.deltaTime);
+    this.render();
+
+    // Continue loop
+    if (this.isRunning) {
+      requestAnimationFrame(this.gameLoop);
+    }
+  }
+
+  update(deltaTime) {
+    if (this.gameState === 'PLAYING') {
+      // Update player
+      this.player.update(deltaTime);
+
+      // Update obstacles
+      this.obstacleManager.update();
+
+      // Update scrolling
+      this.scrollSpeed += 0.002; // Gradual speed increase
+      this.obstacleManager.setTerrainSpeed(this.scrollSpeed);
+      this.scrollOffset += this.scrollSpeed;
+      this.distance = this.scrollOffset / 10;
+
+      // Update UI/Score
+      this.uiSystem.updateScore(this.distance, this.scrollSpeed, deltaTime * 1000);
+
+      // Check collisions
+      if (this.obstacleManager.checkCollisions(this.player.getBounds())) {
+        this.gameOver();
+      }
+    }
+  }
+
+  render() {
+    // Clear canvas
+    this.ctx.fillStyle = '#FFFFFF';
+    this.ctx.fillRect(0, 0, this.width, this.height);
+
+    if (this.gameState === 'MENU') {
+      this.renderMenu();
+    } else if (this.gameState === 'PLAYING') {
+      this.renderGame();
+    } else if (this.gameState === 'GAME_OVER') {
+      this.renderGameOver();
+    }
+  }
+
+  renderMenu() {
+    this.ctx.fillStyle = '#000000';
+    this.ctx.font = 'bold 48px monospace';
+    this.ctx.textAlign = 'center';
+    this.ctx.fillText('MOTOCROSS', this.width / 2, this.height / 2 - 60);
+
+    this.ctx.font = 'bold 24px monospace';
+    this.ctx.fillText('RETRO RACING', this.width / 2, this.height / 2 - 20);
+
+    this.ctx.font = 'bold 20px monospace';
+    this.ctx.fillText('Press SPACE to Start', this.width / 2, this.height / 2 + 40);
+
+    this.ctx.font = '16px monospace';
+    this.ctx.fillText('SPACE = Jump | R = Restart | M = Mute', this.width / 2, this.height / 2 + 80);
+
+    // High score
+    const highScore = parseInt(localStorage.getItem('motocrossHighScore')) || 0;
+    this.ctx.font = 'bold 18px monospace';
+    this.ctx.fillText(`HIGH SCORE: ${String(highScore).padStart(8, '0')}`, this.width / 2, this.height - 60);
+  }
+
+  renderGame() {
+    // Draw ground
+    this.ctx.strokeStyle = '#000000';
+    this.ctx.lineWidth = 3;
+    this.ctx.beginPath();
+    this.ctx.moveTo(0, this.groundLevel);
+    this.ctx.lineTo(this.width, this.groundLevel);
+    this.ctx.stroke();
+
+    // Draw obstacles
+    this.obstacleManager.draw(this.ctx);
+
+    // Draw player
+    this.player.draw(this.ctx);
+
+    // Draw UI
+    this.uiSystem.renderUI();
+  }
+
+  renderGameOver() {
+    // Draw final game state
+    this.renderGame();
+
+    // Semi-transparent overlay
+    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+    this.ctx.fillRect(0, 0, this.width, this.height);
+
+    // Game Over text
+    this.ctx.fillStyle = '#FFFFFF';
+    this.ctx.font = 'bold 48px monospace';
+    this.ctx.textAlign = 'center';
+    this.ctx.fillText('GAME OVER', this.width / 2, this.height / 2 - 60);
+
+    // Final score
+    const state = this.uiSystem.getState();
+    this.ctx.font = 'bold 24px monospace';
+    this.ctx.fillText(`SCORE: ${String(state.score).padStart(8, '0')}`, this.width / 2, this.height / 2);
+    this.ctx.fillText(`DISTANCE: ${String(state.distance).padStart(6, '0')}`, this.width / 2, this.height / 2 + 40);
+
+    // High score notification
+    if (state.score >= state.highScore && state.score > 0) {
+      this.ctx.fillStyle = '#FFFF00';
+      this.ctx.font = 'bold 20px monospace';
+      this.ctx.fillText('NEW HIGH SCORE!', this.width / 2, this.height / 2 + 80);
+    }
+
+    // Restart prompt
+    this.ctx.fillStyle = '#FFFFFF';
+    this.ctx.font = 'bold 18px monospace';
+    this.ctx.fillText('Press R to Restart', this.width / 2, this.height / 2 + 120);
+  }
+
+  gameOver() {
+    this.gameState = 'GAME_OVER';
+    this.sounds.playCrashSound();
+    this.uiSystem.checkHighScore();
+  }
+}
+
+// ============================================================================
+// INITIALIZE GAME
+// ============================================================================
+let game;
+
+window.addEventListener('DOMContentLoaded', () => {
+  game = new MotocrossGame('gameCanvas');
+  game.start();
+});
+
+// Handle page unload
+window.addEventListener('beforeunload', () => {
+  if (game) {
+    game.stop();
+  }
+});
+    </script>
+</body>
+</html>
